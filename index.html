@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#f6f4fb">
-<title>マイナス状況管理｜井村ブロック</title>
+<title>マイナス状況管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
@@ -49,14 +49,22 @@ const FIREBASE_CONFIG = {
   appId: "1:1074575172995:web:8f30467dbe3814041102b6"
 };
 
-const STORES = [
-  {id:'kawanishi', name:'川西',  color:'#5fb8f5'},
-  {id:'umeda',     name:'梅田',  color:'#ff8fab'},
-  {id:'minoo',     name:'みのお', color:'#6cc97a'},
-  {id:'links',     name:'LINKS', color:'#a48be0'},
-  {id:'nanko',     name:'南港',  color:'#f5b942'},
-  {id:'light',     name:'LIGHT', color:'#4cc9c0'},
-];
+/* ブロック（店舗を追加・変更するときはここを書きかえる） */
+const COLORS = ['#5fb8f5','#ff8fab','#6cc97a','#a48be0','#f5b942','#4cc9c0','#f08a5d','#7c9cf0'];
+const BLOCKS = {
+  imura:    { name:'井村ブロック', am:'井村', stores:[
+    {id:'kawanishi', name:'川西'}, {id:'umeda', name:'梅田'}, {id:'minoo', name:'みのお'},
+    {id:'links', name:'LINKS'}, {id:'nanko', name:'南港'}, {id:'light', name:'LIGHT'} ]},
+  fujiwara: { name:'藤原ブロック', am:'藤原', stores:[
+    {id:'honten', name:'本店'}, {id:'saidaiji', name:'西大寺'}, {id:'itami', name:'伊丹'},
+    {id:'kobekita', name:'神戸北'}, {id:'takatsuki', name:'高槻'} ]},
+};
+let CUR = 'imura';
+const STORES = [];
+const blockName = () => BLOCKS[CUR].name;
+const storeFull = n => n.endsWith('店') ? n : n + '店';
+// データの置き場所（井村ブロックはこれまでの場所のまま、他はブロックごとに分ける）
+const pfx = p => CUR === 'imura' ? p : `b/${CUR}/${p}`;
 const ADMIN = {id:'admin', name:'エリアマネージャー', color:'#2f3157'};
 const DEFAULT_PW = '1234';
 const WD = ['日','月','火','水','木','金','土'];
@@ -98,17 +106,20 @@ const Store = (() => {
       mode = 'live';
     },
     on(path, cb){
+      path = pfx(path);
       if (mode === 'live') { const r = db.ref(path); const h = s => cb(s.val()); r.on('value', h); return () => r.off('value', h); }
       const f = v => cb(v); (subs[path] = subs[path] || []).push(f); f(getPath(path) || null);
       return () => { subs[path] = subs[path].filter(x=>x!==f); };
     },
     range(path, start, end, cb){
+      path = pfx(path);
       if (mode === 'live') { const q = db.ref(path).orderByKey().startAt(start).endAt(end); const h = s => cb(s.val()); q.on('value', h); return () => q.off('value', h); }
       const f = all => { const o = {}; Object.entries(all||{}).forEach(([k,v]) => { if (k>=start && k<=end) o[k]=v; }); cb(o); };
       (subs[path] = subs[path] || []).push(f); f(getPath(path));
       return () => { subs[path] = subs[path].filter(x=>x!==f); };
     },
     async set(path, val){
+      path = pfx(path);
       if (mode === 'live') return db.ref(path).set(val);
       setPath(path, val); persist(); fireAll();
     },
@@ -152,6 +163,14 @@ function periodOf(s){
     if (st<=p.end && en>=p.start){ if (s<st) p.end=addDays(st,-1); else p.start=addDays(en,1); }
   }
   return p;
+}
+// アプリを開いた時は「次のシフト期間」を表示する
+function nextPeriod(){ return periodOf(addDays(periodOf(ds(new Date())).end, 1)); }
+function periodLabel(){
+  const now = periodOf(ds(new Date())), nx = nextPeriod();
+  if (S.period.start === nx.start) return tag('次の期間', P.lav, '#fff');
+  if (S.period.start === now.start) return tag('今の期間', P.mint, '#fff');
+  return '';
 }
 function periodDates(){ const out=[]; for (let s=S.period.start; s<=S.period.end; s=addDays(s,1)) out.push(s); return out; }
 function subscribePeriod(){
@@ -213,7 +232,8 @@ function toast(msg){
 
 /* ---------------- 描画 ---------------- */
 function render(){
-  if (!S.user) return renderLogin();
+  if (!S.user) { if (!S.loginShown) renderLogin(); return; }
+  S.loginShown = false;
   if (!S.period) return;
   const y = window.scrollY;
   // 入力画面は開いた時だけアニメーション（＋−を押しても画面が動かないように）
@@ -239,7 +259,7 @@ function header(){
       <img src="${ICON}" alt="" style="width:40px;height:40px;border-radius:12px;box-shadow:0 4px 12px rgba(160,100,200,.3);flex:none">
       <div style="flex:1;min-width:0">
         <div style="font-size:17px;font-weight:900;letter-spacing:.02em;white-space:nowrap">マイナス状況管理</div>
-        <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:${P.sub};margin-top:1px">${dot(st(u.id).color)}${esc(u.name)} ${badge}</div>
+        <div style="display:flex;align-items:center;gap:6px;font-size:11px;color:${P.sub};margin-top:1px">${dot(st(u.id).color)}${esc(blockName())}・${esc(u.name)} ${badge}</div>
       </div>
       ${u.admin ? `<button data-act="view" style="${iconBtn()}" aria-label="設定">${S.view==='settings'?'←':'⚙︎'}</button>` : ''}
       <button data-act="logout" style="${iconBtn()};font-size:11px;width:auto;padding:0 12px">ログアウト</button>
@@ -259,13 +279,13 @@ function mainView(){
     <div style="display:flex;align-items:center;gap:8px;padding:14px 12px">
       <button data-act="period" data-d="-1" style="${roundNav()}">‹</button>
       <div style="flex:1;text-align:center">
-        <div style="font-size:11px;color:${P.sub};letter-spacing:.1em">シフト期間 ・ ${dates.length}日間</div>
+        <div style="font-size:11px;color:${P.sub};letter-spacing:.1em;display:flex;align-items:center;justify-content:center;gap:6px">${periodLabel()}シフト期間 ・ ${dates.length}日間</div>
         <div style="font-size:19px;font-weight:900;margin-top:2px">${md(S.period.start)} <span style="color:${P.sub};font-weight:500">〜</span> ${md(S.period.end)}</div>
       </div>
       <button data-act="period" data-d="1" style="${roundNav()}">›</button>
     </div>
-    ${(!dates.includes(today) || S.user.admin) ? `<div style="display:flex;justify-content:center;gap:8px;padding:0 0 12px">
-      ${!dates.includes(today) ? `<button data-act="today" style="${pill()}">今の期間へ</button>` : ''}
+    ${(S.period.start !== nextPeriod().start || S.user.admin) ? `<div style="display:flex;justify-content:center;gap:8px;padding:0 0 12px">
+      ${S.period.start !== nextPeriod().start ? `<button data-act="today" style="${pill()}">次の期間へ</button>` : ''}
       ${S.user.admin ? `<button data-act="pedit" style="${pill()}">✎ 期間を変更</button>` : ''}
     </div>` : ''}`, 'margin-top:4px');
 
@@ -356,7 +376,7 @@ function mainView(){
       </div>
       ${x.c.help ? `<div style="margin:7px 0 0 70px;background:${P.sunBg};border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700;color:#c27c00">🙋 ${esc(helpSentence(x.c))}</div>` : ''}
       <div style="display:flex;flex-wrap:wrap;gap:5px;margin:7px 0 0 70px;align-items:center">
-        ${x.hs.length ? x.hs.map(hh=>`<span style="display:inline-flex;align-items:center;gap:4px;background:${P.bg};border-radius:10px;padding:4px 8px;font-size:12px">${dot(st(hh.sid).color)}<span style="color:${P.sub}">${st(hh.sid).name}</span><b>${esc(hh.name)}</b></span>`).join('')
+        ${x.hs.length ? x.hs.map(hh=>`<span style="display:inline-flex;align-items:center;gap:4px;background:${P.bg};border-radius:10px;padding:4px 8px;font-size:12px">${dot(hColor(hh))}<span style="color:${P.sub}">${esc(storeFull(hStoreName(hh)))}</span><b>${esc(hh.name)}さん</b></span>`).join('')
           : `<span style="font-size:12px;color:${P.pink};font-weight:700">来てくれる人：未定</span>`}
       </div>
       ${x.c.note ? `<div style="font-size:11px;color:${P.sub};margin:5px 0 0 70px">📝 ${esc(x.c.note)}</div>` : ''}
@@ -395,9 +415,9 @@ function cellHtml(dt, s){
   else if (c.help) inner += `<div style="font-size:13px;line-height:1">🙋</div><div style="font-size:11px;font-weight:900;color:#c27c00;line-height:1.15;text-align:center">${helpWant(c).replace('・','<br>')}</div>`;
   else inner += `<div style="color:${P.mint};font-weight:900;font-size:14px">◯</div>`;
   if (x.dem > 0) {
-    const dots = x.hs.slice(0,4).map(h=>dot(st(h.sid).color,6)).join('');
+    const dots = x.hs.slice(0,4).map(h=>dot(hColor(h),6)).join('');
     if (x.filled) inner += `<div style="display:flex;align-items:center;gap:2px;font-size:10px;font-weight:900;color:${P.mint}">✓${dots}</div>`;
-    else if (x.hs.length) inner += `<div style="display:flex;align-items:center;gap:2px;font-size:9px;font-weight:900;color:${P.pink}">${dots}${x.hs.length}/${x.dem}</div>`;
+    else if (x.hs.length) inner += `<div style="margin-top:1px;background:${P.pink};color:#fff;border-radius:6px;padding:0 4px;font-size:10px;font-weight:900;white-space:nowrap">あと${x.rest}</div><div style="display:flex;gap:2px">${dots}</div>`;
     if (c.help && minus && !x.filled) inner += `<div style="width:100%;margin-top:1px;background:${P.sun};color:#fff;font-size:9px;font-weight:900;text-align:center;padding:1px 0;white-space:nowrap">🙋${helpWant(c)}</div>`;
 
   }
@@ -480,6 +500,10 @@ function helperSheet(){
     </div>
     ${helperBlock(day, sid)}`;
 }
+// 来てくれる人の表示（他ブロックの店も「◯◯店 ◯◯さん」で）
+const hStoreName = h => h.store ? h.store : st(h.sid).name;
+const hColor = h => h.store ? '#9aa0b5' : st(h.sid).color;
+const hLabel = h => `${storeFull(hStoreName(h))} ${h.name}さん`;
 function helperBlock(day, sid){
   const x = statusOf(day, sid);
   const fixed = !S.user.admin && S.user.id !== sid;   // 他店からはその店の人だけ登録
@@ -489,20 +513,27 @@ function helperBlock(day, sid){
   return `<div style="margin-top:16px;background:${P.mintBg};border-radius:22px;padding:14px">
     <div style="display:flex;align-items:center;justify-content:space-between">
       <div style="font-weight:900;color:${P.mint};font-size:15px">🤝 来てくれる人</div>
-      ${x.filled ? tag('✓ 埋まり', P.mint, '#fff') : tag(`${x.hs.length} / ${x.dem}名`, '#fff', P.pink)}
+      ${x.filled ? tag('✓ 埋まり', P.mint, '#fff') : tag(`あと${x.rest}名`, P.pink, '#fff')}
     </div>
     ${x.hs.map(h=>`<div style="display:flex;align-items:center;gap:8px;background:#fff;border-radius:14px;padding:9px 10px;margin-top:8px">
-      ${dot(st(h.sid).color,10)}<span style="font-size:12px;color:${P.sub};width:44px">${st(h.sid).name}</span>
-      <b style="flex:1;font-size:15px">${esc(h.name)}</b>
+      ${dot(hColor(h),10)}<span style="font-size:12px;color:${P.sub};flex:none">${esc(storeFull(hStoreName(h)))}</span>
+      <b style="flex:1;font-size:15px">${esc(h.name)}さん</b>
       ${canDel(h)?`<button data-act="hdel" data-id="${h.id}" style="width:28px;height:28px;border-radius:10px;background:${P.bg};color:${P.sub};font-size:12px">✕</button>`:''}
     </div>`).join('')}
     <div style="margin-top:12px;font-size:12px;color:${P.sub};font-weight:700">${fixed ? `${st(sel).name}から行く人を追加` : 'どこの店舗から？'}</div>
     ${fixed ? '' : `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px">
       ${STORES.filter(o=>o.id!==sid).map(o=>`<button data-act="hsel" data-h="${o.id}" style="padding:9px 0;border-radius:12px;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:4px;${sel===o.id?`background:${o.color};color:#fff`:`background:#fff;color:${P.ink}`}">${sel===o.id?'':dot(o.color)}${o.name}</button>`).join('')}
-    </div>`}
+      <button data-act="hsel" data-h="other" style="grid-column:1/-1;padding:9px 0;border-radius:12px;font-size:13px;font-weight:700;${sel==='other'?`background:${P.ink};color:#fff`:`background:#fff;color:${P.ink}`}">他ブロック・その他の店</button>
+    </div>
+    ${sel==='other' ? `<div style="margin-top:8px">
+      <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px">
+        ${Object.entries(BLOCKS).filter(([b])=>b!==CUR).flatMap(([b,bl])=>bl.stores.map(o=>`<button data-act="hostore" data-n="${esc(o.name)}" style="padding:5px 10px;border-radius:999px;font-size:12px;font-weight:700;${S.hstore===o.name?`background:${P.ink};color:#fff`:`background:#fff;color:${P.ink}`}">${esc(storeFull(o.name))}</button>`)).join('')}
+      </div>
+      <input id="hstore" value="${esc(S.hstore||'')}" placeholder="店舗名（例：甲子園）" style="width:100%;padding:12px 14px;border:none;background:#fff;border-radius:14px;font-size:16px;outline:none">
+    </div>` : ''}`}
     ${names.length && sel ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px">${names.map(n=>`<button data-act="hpick" data-n="${esc(n)}" style="padding:5px 10px;border-radius:999px;background:#fff;font-size:12px;font-weight:700;color:${P.ink}">${esc(n)}</button>`).join('')}</div>` : ''}
     <div style="display:flex;gap:8px;margin-top:8px">
-      <input id="hname" value="${esc(S.hname)}" placeholder="名前" style="flex:1;min-width:0;padding:12px 14px;border:none;background:#fff;border-radius:14px;font-size:16px;outline:none">
+ <input id="hname" value="${esc(S.hname)}" placeholder="名前（例：山田）" style="flex:1;min-width:0;padding:12px 14px;border:none;background:#fff;border-radius:14px;font-size:16px;outline:none">
       <button data-act="hadd" style="padding:0 18px;border-radius:14px;background:${P.mint};color:#fff;font-weight:900;font-size:14px">追加</button>
     </div>
   </div>`;
@@ -568,7 +599,7 @@ function submitText(){
       const d = pd(dt);
       lines.push(`${d.getDate()}日（${WD[d.getDay()]}）　${ap.join('　')}`);
     });
-    if (lines.length) blocks.push(`${st(sid).name}店\n${lines.join('\n')}`);   // マイナスなしの店舗は書かない
+    if (lines.length) blocks.push(`${storeFull(st(sid).name)}\n${lines.join('\n')}`);   // マイナスなしの店舗は書かない
   });
   out += blocks.length ? blocks.join('\n\n') : 'マイナスなし';
   return out.trim();
@@ -636,7 +667,7 @@ function imageSheet(){
 /* ---------------- 共有テキスト・画像 ---------------- */
 function shareText(){
   const {r, t} = summary();
-  let s = `【マイナス状況】井村ブロック\n${md(S.period.start)}〜${md(S.period.end)}\n`;
+  let s = `【マイナス状況】${blockName()}\n${md(S.period.start)}〜${md(S.period.end)}\n`;
   s += `\n■ 店舗別\n`;
   STORES.forEach(o => {
     const x=r[o.id], kl=(S.kokyu[o.id]&&S.kokyu[o.id].list)||[];
@@ -647,10 +678,10 @@ function shareText(){
   s += `\n■ マイナス・ヘルプ\n`;
   s += items.length ? items.map(x => {
     const ap=[x.c.a>0?`A${x.c.a}`:'', x.c.p>0?`P${x.c.p}`:''].filter(Boolean).join(' ');
-    const who = x.hs.length ? x.hs.map(h=>`${st(h.sid).name} ${h.name}`).join('、') : '未定';
+    const who = x.hs.length ? x.hs.map(hLabel).join('、') : '未定';
     return `${md(x.dt)} ${x.s.name} ${ap?`▲${ap} `:''}${x.c.help?`\n　🙋${helpSentence(x.c)}`:''}\n　→ ${who}${x.filled?' ✓':`（あと${x.rest}名）`}${x.c.note?`\n　📝${x.c.note}`:''}`;
   }).join('\n') : 'なし';
-  if (location.protocol.startsWith('http')) s += `\n\n${location.origin}${location.pathname}`;
+  if (location.protocol.startsWith('http')) s += `\n\n${location.origin}${location.pathname}?b=${CUR}`;
   return s;
 }
 function rr(g,x,y,w,h,r,fill){ g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); g.fillStyle=fill; g.fill(); }
@@ -669,7 +700,7 @@ async function makeImage(){
   g.globalAlpha=.18; g.fillStyle='#ff8fab'; g.beginPath(); g.arc(W-60,40,120,0,7); g.fill(); g.fillStyle='#a48be0'; g.beginPath(); g.arc(W-200,-30,90,0,7); g.fill(); g.globalAlpha=1;
   g.textBaseline='middle'; g.textAlign='left';
   g.fillStyle=P.ink; g.font=F(900,46); g.fillText('マイナス状況', pad, 70);
-  g.fillStyle=P.sub; g.font=F(700,28); g.fillText(`井村ブロック　${md(S.period.start)} 〜 ${md(S.period.end)}`, pad, 125);
+  g.fillStyle=P.sub; g.font=F(700,28); g.fillText(`${blockName()}　${md(S.period.start)} 〜 ${md(S.period.end)}`, pad, 125);
   // 店舗別
   rr(g,pad,sumTop,W-pad*2,sumH,30,'#fff');
   const cols=[{k:'店舗',x:pad+30,al:'left'},{k:'マイナス日',x:400},{k:'A',x:530},{k:'P',x:630},{k:'未定',x:750},{k:'公休',x:900}];
@@ -704,7 +735,7 @@ async function makeImage(){
       if (m){ g.fillStyle=sx.filled?P.mint:P.pink; g.font=F(900,24); const ap=[c.a>0?`A${c.a}`:'',c.p>0?`P${c.p}`:''].filter(Boolean).join(' '); g.fillText(ap,x+cw/2,cy+(two?ch/2-10:ch/2)); }
       else if (c.help){ g.fillStyle='#c27c00'; g.font=F(900,22); g.fillText('🙋'+helpWant(c),x+cw/2,cy+ch/2-10); }
       else { g.fillStyle=P.mint; g.font=F(900,26); g.fillText('◯',x+cw/2,cy+ch/2); }
-      if (two && (sx.filled || sx.hs.length || c.help)){ g.font=F(900,17); g.fillStyle=sx.filled?P.mint:(c.help?'#c27c00':P.pink); g.fillText(sx.filled?'✓ 埋まり':(m&&c.help?'🙋'+helpWant(c):(sx.hs.length?`${sx.hs.length}/${sx.dem}`:'')),x+cw/2,cy+ch/2+16); }
+      if (two && (sx.filled || sx.hs.length || c.help)){ g.font=F(900,17); g.fillStyle=sx.filled?P.mint:(c.help?'#c27c00':P.pink); g.fillText(sx.filled?'✓ 埋まり':(m&&c.help?'🙋'+helpWant(c):(sx.hs.length?`あと${sx.rest}`:'')),x+cw/2,cy+ch/2+16); }
     });
   });
   if (items.length){
@@ -718,7 +749,7 @@ async function makeImage(){
       g.fillStyle=P.ink; g.fillText(it.s.name, pad+204, y);
       const ap=[it.c.a>0?`A${it.c.a}`:'',it.c.p>0?`P${it.c.p}`:''].filter(Boolean).join(' ')+(it.c.help?` 🙋${helpWant(it.c)}`:'');
       g.fillStyle=P.pink; g.font=F(900,22); g.fillText(ap, pad+310, y);
-      const who = it.hs.length ? '→ '+it.hs.map(h=>`${st(h.sid).name} ${h.name}`).join('、') : '→ 未定';
+      const who = it.hs.length ? '→ '+it.hs.map(hLabel).join('、') : '→ 未定';
       g.fillStyle=it.hs.length?P.ink:P.pink; g.font=F(700,22);
       let w = who; while (g.measureText(w).width > 400 && w.length>3) w = w.slice(0,-2)+'…';
       g.fillText(w, pad+450, y);
@@ -762,17 +793,24 @@ async function pwOk(id, input){
 /* ---------------- ログイン ---------------- */
 function isStandalone(){ try { return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; } catch(e){ return false; } }
 function renderLogin(){
+  S.loginShown = true;
+  const blockPick = S.fixedBlock ? '' : `
+      <div style="font-size:12px;color:${P.sub};margin:0 4px 8px;font-weight:700">ブロックをえらぶ</div>
+      <div style="display:grid;grid-template-columns:repeat(${Object.keys(BLOCKS).length},1fr);gap:8px;margin-bottom:16px">
+        ${Object.entries(BLOCKS).map(([bid,b])=>`<button data-block="${bid}" style="padding:12px 0;border-radius:16px;font-size:14px;font-weight:900;${bid===CUR?`background:${P.ink};color:#fff`:`background:${P.bg};color:${P.ink}`}">${b.name}</button>`).join('')}
+      </div>`;
   app.innerHTML = `
   <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(circle at 15% 10%,#ffd9e3 0,transparent 40%),radial-gradient(circle at 90% 90%,#e2dbff 0,transparent 45%),${P.bg}">
     <div style="background:#fff;border-radius:30px;padding:28px 22px;width:100%;max-width:370px;box-shadow:0 16px 40px rgba(76,66,150,.12)">
       <img src="${ICON}" alt="" style="display:block;width:72px;height:72px;border-radius:20px;margin:0 auto 12px;box-shadow:0 8px 20px rgba(160,100,200,.3)">
       <div style="font-size:22px;font-weight:900;text-align:center">マイナス状況管理</div>
-      <div style="font-size:12px;color:${P.sub};text-align:center;margin:2px 0 20px">井村ブロック</div>
-      <div style="font-size:12px;color:${P.sub};margin:0 4px 8px;font-weight:700">店舗をえらぶ</div>
+      <div style="font-size:13px;color:${P.sub};text-align:center;margin:2px 0 20px;font-weight:700">${S.fixedBlock ? blockName() : '鶴橋風月'}</div>
+      ${blockPick}
+      <div style="font-size:12px;color:${P.sub};margin:0 4px 8px;font-weight:700">店舗をえらぶ（${blockName()}）</div>
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px">
         ${STORES.map(s=>`<button data-login="${s.id}" data-color="${s.color}" style="padding:12px 0;border-radius:16px;background:${P.bg};font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:5px;transition:all .15s">${dot(s.color)}${s.name}</button>`).join('')}
       </div>
-      <button data-login="admin" data-color="${P.ink}" style="width:100%;padding:11px 0;border-radius:16px;background:${P.bg};font-size:13px;color:${P.sub};font-weight:700;transition:all .15s">エリアマネージャー</button>
+      <button data-login="admin" data-color="${P.ink}" style="width:100%;padding:11px 0;border-radius:16px;background:${P.bg};font-size:13px;color:${P.sub};font-weight:700;transition:all .15s">エリアマネージャー（${BLOCKS[CUR].am}）</button>
       <div style="font-size:12px;color:${P.sub};margin:18px 4px 8px;font-weight:700">パスワード</div>
       <input id="pw" type="password" inputmode="numeric" style="width:100%;padding:14px;border:none;background:${P.bg};border-radius:16px;font-size:16px;outline:none">
       <div id="err" style="color:${P.pink};font-size:12px;min-height:20px;margin:6px 4px 0"></div>
@@ -787,6 +825,7 @@ function renderLogin(){
       </details>`}
     </div>
   </div>`;
+  app.querySelectorAll('[data-block]').forEach(b => b.onclick = () => { setBlock(b.dataset.block); renderLogin(); });
   let sel = null;
   app.querySelectorAll('[data-login]').forEach(b => b.onclick = () => {
     sel = b.dataset.login;
@@ -800,7 +839,7 @@ function renderLogin(){
     const err = document.getElementById('err');
     if (!sel) return err.textContent = '店舗をえらんでください';
     if (!(await pwOk(sel, document.getElementById('pw').value))) return err.textContent = 'パスワードが違います';
-    S.user = sel==='admin' ? {id:'admin', name:ADMIN.name, admin:true} : {id:sel, name:st(sel).name};
+    S.user = sel==='admin' ? {id:'admin', name:`AM（${BLOCKS[CUR].am}）`, admin:true, block:CUR} : {id:sel, name:st(sel).name, block:CUR};
     try { localStorage.setItem('minus-user', JSON.stringify(S.user)); } catch(e) {}
     render();
   };
@@ -812,21 +851,22 @@ function keepNote(){
   const ht=document.getElementById('hTime'); if (ht && S.draft) S.draft.hTime=ht.value.trim();
   const hw=document.getElementById('hWho'); if (hw && S.draft) S.draft.hWho=hw.value.trim();
   const h=document.getElementById('hname'); if (h) S.hname=h.value;
+  const hs=document.getElementById('hstore'); if (hs) S.hstore=hs.value;
   const k=document.getElementById('kname'); if (k) S.kname=k.value;
 }
 function bind(){
   app.querySelectorAll('[data-act]').forEach(el => el.onclick = async e => {
     const a = el.dataset.act;
     switch (a) {
-      case 'logout': S.user=null; try{localStorage.removeItem('minus-user');}catch(e){}; return render();
+      case 'logout': S.user=null; S.sheet=null; S.view='main'; try{localStorage.removeItem('minus-user');}catch(e){}; return render();
       case 'view': S.view = S.view==='settings'?'main':'settings'; return render();
       case 'close': S.sheet=null; return render();
       case 'period': S.period = el.dataset.d==='1' ? periodOf(addDays(S.period.end,1)) : periodOf(addDays(S.period.start,-1)); return subscribePeriod();
-      case 'today': S.period = periodOf(ds(new Date())); return subscribePeriod();
+      case 'today': S.period = nextPeriod(); return subscribePeriod();
       case 'pedit': S.sheet={type:'period'}; return render();
       case 'day': {
         const {day,sid}=el.dataset; const c=cellOf(day,sid)||{};
-        S.hsel=null; S.hname='';
+        S.hsel=null; S.hname=''; S.hstore='';
         if (!canEdit(sid)) { S.sheet={type:'helper',day,sid}; return render(); }
         S.sheet={type:'day',day,sid}; S.draft={a:c.a||0,p:c.p||0,help:!!c.help,hA:c.hA||0,hP:c.hP||0,hTime:c.hTime||'',hWho:c.hWho||'',note:c.note||''}; return render();
       }
@@ -840,16 +880,20 @@ function bind(){
       case 'kdel': keepNote(); S.draft.list.splice(+el.dataset.i,1); return render();
       case 'kadd': { keepNote(); const n=S.kname.trim(); if(!n) return toast('名前を入れてください'); if(S.draft.list.find(x=>x.name===n)) return toast('同じ名前があります'); S.draft.list.push({name:n,n:0}); S.kname=''; return render(); }
       case 'hsel': keepNote(); S.hsel=el.dataset.h; return render();
+      case 'hostore': keepNote(); S.hstore=el.dataset.n; return render();
       case 'hpick': { const i=document.getElementById('hname'); if (i) i.value=el.dataset.n; S.hname=el.dataset.n; return; }
       case 'hadd': {
         keepNote(); const {day,sid}=S.sheet;
         const from = (!S.user.admin && S.user.id!==sid) ? S.user.id : S.hsel;
-        const name = S.hname.trim();
+        const name = S.hname.trim().replace(/さん$/,'');
         if (!from) return toast('どこの店舗からか選んでください');
+        const store = from==='other' ? (S.hstore||'').trim() : '';
+        if (from==='other' && !store) return toast('店舗名を入れてください');
         if (!name) return toast('名前を入れてください');
         const id = 'h'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+        const rec = {sid:from, name, at:Date.now(), by:S.user.name}; if (store) rec.store = store.replace(/店$/,'');
         S.hname='';
-        try { await Store.set(`help/${day}/${sid}/${id}`, {sid:from, name, at:Date.now(), by:S.user.name}); toast(`${st(from).name} ${name}さんを登録しました`); } catch(err){ alert('保存できませんでした：'+err.message); }
+        try { await Store.set(`help/${day}/${sid}/${id}`, rec); toast(`${hLabel(rec)}を登録しました`); } catch(err){ alert('保存できませんでした：'+err.message); }
         return;
       }
       case 'hdel': { keepNote(); const {day,sid}=S.sheet; try { await Store.set(`help/${day}/${sid}/${el.dataset.id}`, null); toast('取り消しました'); } catch(err){ alert(err.message); } return; }
@@ -959,18 +1003,32 @@ async function copy(text){
 }
 
 /* ---------------- 起動 ---------------- */
+function setBlock(bid){
+  if (!BLOCKS[bid]) bid = 'imura';
+  (S.gunsub||[]).forEach(f=>f()); S.unsub.forEach(f=>f()); S.unsub = [];
+  CUR = bid;
+  STORES.length = 0;
+  BLOCKS[bid].stores.forEach((s,i) => STORES.push({...s, color: s.color || COLORS[i % COLORS.length]}));
+  S.pw = {}; S.staff = {}; S.overrides = {}; S.period = null; S.days = {}; S.kokyu = {}; S.help = {};
+  S.gunsub = [
+    Store.on('config/passwords', v => { S.pw = v || {}; if (!S.user) { S.loginShown = false; render(); } }),
+    Store.on('staff', v => { S.staff = v || {}; if (S.period && S.user) render(); }),
+    Store.on('config/periods', v => {
+      S.overrides = v || {};
+      const p = S.period ? periodOf(S.period.start) : nextPeriod();
+      if (!S.period || p.start!==S.period.start || p.end!==S.period.end){ S.period = p; subscribePeriod(); }
+      else render();
+    }),
+  ];
+}
 (async () => {
   try { await Store.init(); } catch(e) { console.warn('Firebase読込失敗→デモ', e); }
-  Store.on('config/passwords', v => { S.pw = v || {}; });
-  Store.on('staff', v => { S.staff = v || {}; if (S.period && S.user) render(); });
-  let first = true;
-  Store.on('config/periods', v => {
-    S.overrides = v || {};
-    const p = periodOf(first || !S.period ? ds(new Date()) : S.period.start);
-    first = false;
-    if (!S.period || p.start!==S.period.start || p.end!==S.period.end){ S.period = p; subscribePeriod(); }
-    else render();
-  });
+  let qb = null; try { qb = new URLSearchParams(location.search).get('b'); } catch(e) {}
+  S.fixedBlock = BLOCKS[qb] ? qb : null;
+  const bid = S.fixedBlock || (S.user && S.user.block) || 'imura';
+  if (S.user && (S.user.block || 'imura') !== bid) S.user = null;
+  if (S.user && !S.user.block) S.user.block = bid;
+  setBlock(bid);
   if (!S.user) render();
 })();
 </script>
