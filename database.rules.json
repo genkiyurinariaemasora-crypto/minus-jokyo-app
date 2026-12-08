@@ -1,0 +1,11 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "days":   { ".read": "auth != null", "$date": { ".write": "auth != null", ".validate": "$date.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)" } },
+    "help":   { ".read": "auth != null", "$date": { ".write": "auth != null", ".validate": "$date.matches(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/)" } },
+    "kokyu":  { ".read": "auth != null", "$start": { ".write": "auth != null" } },
+    "staff":  { ".read": "auth != null", "$sid": { ".write": "auth != null" } },
+    "config": { ".read": "auth != null", ".write": "auth != null" }
+  }
+}
