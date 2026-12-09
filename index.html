@@ -11,7 +11,7 @@
 <link rel="icon" type="image/png" href="icon-32.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#f6f4fb">
+<meta name="theme-color" content="#e8e5f0">
 <title>マイナス状況管理</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,7 +23,7 @@ button,a,[data-act]{touch-action:manipulation;-webkit-user-select:none;user-sele
 input,textarea{-webkit-appearance:none;appearance:none}
 input[type=date]{min-height:48px}
 @media (max-width:360px){.hbt{display:none}.stat-grid{gap:5px!important}.stat-grid>div{padding:8px 2px!important}}
-body{font-family:"Zen Maru Gothic","Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif;background:#f6f4fb;color:#2f3157;-webkit-tap-highlight-color:transparent;font-weight:500}
+body{font-family:"Zen Maru Gothic","Hiragino Maru Gothic ProN","Hiragino Sans","Noto Sans JP",sans-serif;background:#e8e5f0;color:#2f3157;-webkit-tap-highlight-color:transparent;font-weight:500}
 button,input{font-family:inherit;color:inherit}
 button{cursor:pointer;border:none;background:none}
 button:active{transform:scale(.96)}
@@ -256,7 +256,7 @@ function header(){
   const u = S.user;
   const badge = Store.mode==='live' ? tag('● リアルタイム', P.mintBg, P.mint) : tag('デモ', P.sunBg, '#c27c00');
   return `
-  <div style="position:sticky;top:0;z-index:20;background:rgba(246,244,251,.88);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:calc(10px + env(safe-area-inset-top)) 14px 10px">
+  <div style="position:sticky;top:0;z-index:20;background:rgba(232,229,240,.9);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);padding:calc(10px + env(safe-area-inset-top)) 14px 10px">
     <div style="display:flex;align-items:center;gap:10px">
       <img src="${ICON}" alt="" style="width:40px;height:40px;border-radius:12px;box-shadow:0 4px 12px rgba(160,100,200,.3);flex:none">
       <div style="flex:1;min-width:0">
