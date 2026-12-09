@@ -644,17 +644,23 @@ function textSheet(){
     <button data-act="tcopy" style="width:100%;margin-top:10px;padding:15px;border-radius:18px;background:#3e7bfa;color:#fff;font-size:15px;font-weight:900">
       コピーする（LINE WORKSに貼り付け）
     </button>
-    <div style="font-size:11px;color:${P.sub};text-align:center;margin-top:10px;line-height:1.6">コピーできない時は、上の文章を長押し →「すべてを選択」→「コピー」</div>`;
+    ${isPC() ? `<div style="font-size:11px;color:${P.sub};text-align:center;margin-top:10px;line-height:1.6">PCでは「コピーする」→ LINE・LINE WORKSのトークで <b>Ctrl＋V</b> が確実です</div>` : ''}<div style="font-size:11px;color:${P.sub};text-align:center;margin-top:10px;line-height:1.6">コピーできない時は、上の文章を長押し →「すべてを選択」→「コピー」</div>`;
 }
 function pdfSheet(){
   return sheetTitle('PDFで送る', `${md(S.period.start)}〜${md(S.period.end)}`) + `
     <div style="max-height:46vh;overflow:auto;border-radius:16px;box-shadow:${shadow}"><img src="${S.sheet.url}" style="width:100%;display:block"></div>
-    <div style="font-size:12px;color:${P.sub};text-align:center;margin:10px 0 12px;line-height:1.6">「送る」を押して、共有メニューから<br><b style="color:#06c755">LINE</b> か <b style="color:#3e7bfa">LINE WORKS</b> を選んでください<br><span style="font-size:11px">保存できない時は、上の画像を長押しで保存できます</span></div>
+    ${isPC() ? '<div style="height:12px"></div>' : `<div style="font-size:12px;color:${P.sub};text-align:center;margin:10px 0 12px;line-height:1.6">「送る」を押して、共有メニューから<br><b style="color:#06c755">LINE</b> か <b style="color:#3e7bfa">LINE WORKS</b> を選んでください<br><span style="font-size:11px">保存できない時は、上の画像を長押しで保存できます</span></div>`}
+    ${isPC() ? `
+    <button data-act="imgcopy" style="width:100%;padding:15px;border-radius:18px;background:#06c755;color:#fff;font-size:15px;font-weight:900;margin-bottom:8px">画像をコピー（PCのLINE・LINE WORKSに貼り付け）</button>
+    <div style="font-size:11px;color:${P.sub};text-align:center;margin-bottom:10px;line-height:1.6">コピーしたら、LINEのトークを開いて <b>Ctrl＋V</b> → 送信<br>PDFで送るときは「保存」→ できたファイルをトークにドラッグ</div>
+    <div style="display:flex;gap:8px">${subBtn('pdfsave','PDFを保存')}${subBtn('pdfshare','共有メニュー')}</div>` : `
     <div style="display:flex;gap:8px">
       ${subBtn('pdfsave','保存')}
       ${primaryBtn('pdfshare','送る', 'background:#06c755')}
-    </div>`;
+    </div>`}`;
 }
+// PC（マウス操作）かどうか：PCのLINEは共有メニューに出ないため、コピー＆貼り付けで送る
+function isPC(){ try { return !matchMedia('(pointer: coarse)').matches; } catch(e) { return false; } }
 /* 画像1枚をそのまま載せたPDFを作る（外部ライブラリ不要） */
 function makePdf(cv){
   const jpg = atob(cv.toDataURL('image/jpeg', 0.9).split(',')[1]);
@@ -976,7 +982,14 @@ function bind(){
         const pdf = makePdf(cv);
         const name = `マイナス状況_${S.period.start.slice(5).replace('-','')}-${S.period.end.slice(5).replace('-','')}.pdf`;
         S.pdfFile = new File([pdf], name, {type:'application/pdf'});
-        cv.toBlob(b => { S.sheet={type:'pdf', url:URL.createObjectURL(b), pdfUrl:URL.createObjectURL(pdf), name}; render(); }, 'image/png');
+        cv.toBlob(b => { S.imgBlob = b; S.sheet={type:'pdf', url:URL.createObjectURL(b), pdfUrl:URL.createObjectURL(pdf), name}; render(); }, 'image/png');
+        return;
+      }
+      case 'imgcopy': {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({'image/png': S.imgBlob})]);
+          toast('画像をコピーしました。LINEのトークで Ctrl＋V');
+        } catch(e) { toast('コピーできませんでした。「PDFを保存」してLINEにドラッグしてください'); }
         return;
       }
       case 'pdfsave': {
