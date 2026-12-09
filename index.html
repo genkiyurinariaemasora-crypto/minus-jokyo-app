@@ -195,7 +195,9 @@ const helpSentence = c => `${helpWant(c)}${c.hTime?`（${c.hTime}）`:''}もら�
 const kokyuTotal = sid => { const k=S.kokyu[sid]; if(!k) return null; return k.list ? k.list.reduce((a,x)=>a+(x.n||0),0) : (k.n??null); };
 function statusOf(d, sid){
   const c=cellOf(d,sid), hs=helpersOf(d,sid), dem=demandOf(c);
-  return {c, hs, dem, need:needOf(c), filled: dem>0 && hs.length>=dem, rest: Math.max(0, dem-hs.length)};
+  const r = remainAP(c, hs);
+  const rest = c ? r.a + r.p + Math.max(0, helpNeedOf(c) - r.left) : 0;
+  return {c, hs, dem, need:needOf(c), filled: dem>0 && rest===0, rest};
 }
 
 /* ---------------- 集計 ---------------- */
@@ -376,7 +378,7 @@ function mainView(){
       </div>
       ${x.c.help ? `<div style="margin:7px 0 0 70px;background:${P.sunBg};border-radius:10px;padding:6px 10px;font-size:12px;font-weight:700;color:#c27c00">🙋 ${esc(helpSentence(x.c))}</div>` : ''}
       <div style="display:flex;flex-wrap:wrap;gap:5px;margin:7px 0 0 70px;align-items:center">
-        ${x.hs.length ? x.hs.map(hh=>`<span style="display:inline-flex;align-items:center;gap:4px;background:${P.bg};border-radius:10px;padding:4px 8px;font-size:12px">${dot(hColor(hh))}<span style="color:${P.sub}">${esc(storeFull(hStoreName(hh)))}</span><b>${esc(hh.name)}さん</b></span>`).join('')
+        ${x.hs.length ? x.hs.map(hh=>`<span style="display:inline-flex;align-items:center;gap:4px;background:${P.bg};border-radius:10px;padding:4px 8px;font-size:12px">${dot(hColor(hh))}<span style="color:${P.sub}">${esc(storeFull(hStoreName(hh)))}</span><b>${esc(hh.name)}さん</b>${hh.t?`<span style="color:${P.pink};font-weight:900">${typeName(hh.t)}</span>`:''}</span>`).join('')
           : `<span style="font-size:12px;color:${P.pink};font-weight:700">来てくれる人：未定</span>`}
       </div>
       ${x.c.note ? `<div style="font-size:11px;color:${P.sub};margin:5px 0 0 70px">📝 ${esc(x.c.note)}</div>` : ''}
@@ -503,7 +505,22 @@ function helperSheet(){
 // 来てくれる人の表示（他ブロックの店も「◯◯店 ◯◯さん」で）
 const hStoreName = h => h.store ? h.store : st(h.sid).name;
 const hColor = h => h.store ? '#9aa0b5' : st(h.sid).color;
-const hLabel = h => `${storeFull(hStoreName(h))} ${h.name}さん`;
+const hLabel = h => `${storeFull(hStoreName(h))} ${h.name}さん${h.t?`（${typeName(h.t)}）`:''}`;
+// 来てくれた人を引いた「実際に足りない人数」（A・Pの指定がない人はAから順に当てる）
+function remainAP(c, hs){
+  let a = (c&&c.a)||0, p = (c&&c.p)||0, left = 0;   // left = マイナス以外に回せる人数（休むためのヘルプ用）
+  const free = [];
+  hs.forEach(h => {
+    if (h.t==='AP') { if (a>0) a--; else left++; if (p>0) p--; else left++; }
+    else if (h.t==='A') { if (a>0) a--; else left++; }
+    else if (h.t==='P') { if (p>0) p--; else left++; }
+    else free.push(h);
+  });
+  free.forEach(() => { if (a>0) a--; else if (p>0) p--; else left++; });
+  return {a, p, left};
+}
+const defType = r => r.a>0 && r.p>0 ? 'AP' : r.a>0 ? 'A' : r.p>0 ? 'P' : 'AP';
+const typeName = t => t==='AP' ? '通し' : t==='A' ? '朝A' : t==='P' ? '夜P' : '';
 function helperBlock(day, sid){
   const x = statusOf(day, sid);
   const fixed = !S.user.admin && S.user.id !== sid;   // 他店からはその店の人だけ登録
@@ -517,7 +534,7 @@ function helperBlock(day, sid){
     </div>
     ${x.hs.map(h=>`<div style="display:flex;align-items:center;gap:8px;background:#fff;border-radius:14px;padding:9px 10px;margin-top:8px">
       ${dot(hColor(h),10)}<span style="font-size:12px;color:${P.sub};flex:none">${esc(storeFull(hStoreName(h)))}</span>
-      <b style="flex:1;font-size:15px">${esc(h.name)}さん</b>
+      <b style="flex:1;font-size:15px">${esc(h.name)}さん ${h.t?tag(typeName(h.t), h.t==='AP'?P.lavBg:P.pinkBg, h.t==='AP'?P.lav:P.pink):''}</b>
       ${canDel(h)?`<button data-act="hdel" data-id="${h.id}" style="width:28px;height:28px;border-radius:10px;background:${P.bg};color:${P.sub};font-size:12px">✕</button>`:''}
     </div>`).join('')}
     <div style="margin-top:12px;font-size:12px;color:${P.sub};font-weight:700">${fixed ? `${st(sel).name}から行く人を追加` : 'どこの店舗から？'}</div>
@@ -532,6 +549,9 @@ function helperBlock(day, sid){
       <input id="hstore" value="${esc(S.hstore||'')}" placeholder="店舗名（例：甲子園）" style="width:100%;padding:12px 14px;border:none;background:#fff;border-radius:14px;font-size:16px;outline:none">
     </div>` : ''}`}
     ${names.length && sel ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:8px">${names.map(n=>`<button data-act="hpick" data-n="${esc(n)}" style="padding:5px 10px;border-radius:999px;background:#fff;font-size:12px;font-weight:700;color:${P.ink}">${esc(n)}</button>`).join('')}</div>` : ''}
+    ${(()=>{ const c=cellOf(day,sid)||{}; const r=remainAP(c,x.hs); const def = S.htype || defType(r);
+      const b=(t,l)=>`<button data-act="htype" data-t="${t}" style="flex:1;padding:9px 0;border-radius:12px;font-size:13px;font-weight:900;${def===t?`background:${P.pink};color:#fff`:`background:#fff;color:${P.ink}`}">${l}</button>`;
+      return (c.a||0)+(c.p||0)>0 ? `<div style="margin-top:10px;font-size:12px;color:${P.sub};font-weight:700">どこを埋める？</div><div style="display:flex;gap:6px;margin-top:6px">${b('A','朝（A）')}${b('P','夜（P）')}</div><div style="display:flex;margin-top:6px">${b('AP','通し（朝＋夜）1人で両方')}</div>` : ''; })()}
     <div style="display:flex;gap:8px;margin-top:8px">
  <input id="hname" value="${esc(S.hname)}" placeholder="名前（例：山田）" style="flex:1;min-width:0;padding:12px 14px;border:none;background:#fff;border-radius:14px;font-size:16px;outline:none">
       <button data-act="hadd" style="padding:0 18px;border-radius:14px;background:${P.mint};color:#fff;font-weight:900;font-size:14px">追加</button>
@@ -594,7 +614,8 @@ function submitText(){
     const lines = [];
     periodDates().forEach(dt => {
       const c = cellOf(dt, sid); if (!c) return;
-      const ap = [c.a>0?`A${c.a}`:'', c.p>0?`P${c.p}`:''].filter(Boolean);
+      const r = remainAP(c, helpersOf(dt, sid));   // 来てくれる人を引いた実数
+      const ap = [r.a>0?`A${r.a}`:'', r.p>0?`P${r.p}`:''].filter(Boolean);
       if (!ap.length) return;
       const d = pd(dt);
       lines.push(`${d.getDate()}日（${WD[d.getDay()]}）　${ap.join('　')}`);
@@ -610,7 +631,7 @@ function sendSheet(){
     <div style="flex:1"><div style="font-size:16px;font-weight:900">${title}</div><div style="font-size:11px;color:${P.sub};margin-top:3px;line-height:1.5">${sub}</div></div>
     <div style="color:${P.sub};font-size:20px">›</div></button>`;
   return sheetTitle('LINE・LINE WORKSで送る', 'どちらで送りますか？') + `
-    ${opt('text', '提出', '#06c755', '提出用', `マイナスのある日とA・Pだけ<br>${S.user.admin?'全店舗分':st(S.user.id).name+'店の分'}をテキストで送ります`)}
+    ${opt('text', '提出', '#06c755', '提出用', `来てくれる人を引いた実際のマイナスだけ<br>${S.user.admin?'全店舗分':st(S.user.id).name+'店の分'}をテキストで送ります`)}
     ${opt('pdf', 'PDF', P.lav, 'PDF', '画面の一覧（集計・日別表・ヘルプ）を<br>PDFにして送ります')}`;
 }
 function textSheet(){
@@ -866,7 +887,7 @@ function bind(){
       case 'pedit': S.sheet={type:'period'}; return render();
       case 'day': {
         const {day,sid}=el.dataset; const c=cellOf(day,sid)||{};
-        S.hsel=null; S.hname=''; S.hstore='';
+        S.hsel=null; S.hname=''; S.hstore=''; S.htype=null;
         if (!canEdit(sid)) { S.sheet={type:'helper',day,sid}; return render(); }
         S.sheet={type:'day',day,sid}; S.draft={a:c.a||0,p:c.p||0,help:!!c.help,hA:c.hA||0,hP:c.hP||0,hTime:c.hTime||'',hWho:c.hWho||'',note:c.note||''}; return render();
       }
@@ -881,6 +902,7 @@ function bind(){
       case 'kadd': { keepNote(); const n=S.kname.trim(); if(!n) return toast('名前を入れてください'); if(S.draft.list.find(x=>x.name===n)) return toast('同じ名前があります'); S.draft.list.push({name:n,n:0}); S.kname=''; return render(); }
       case 'hsel': keepNote(); S.hsel=el.dataset.h; return render();
       case 'hostore': keepNote(); S.hstore=el.dataset.n; return render();
+      case 'htype': keepNote(); S.htype=el.dataset.t; return render();
       case 'hpick': { const i=document.getElementById('hname'); if (i) i.value=el.dataset.n; S.hname=el.dataset.n; return; }
       case 'hadd': {
         keepNote(); const {day,sid}=S.sheet;
@@ -892,6 +914,8 @@ function bind(){
         if (!name) return toast('名前を入れてください');
         const id = 'h'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
         const rec = {sid:from, name, at:Date.now(), by:S.user.name}; if (store) rec.store = store.replace(/店$/,'');
+        { const c=cellOf(day,sid)||{}; if ((c.a||0)+(c.p||0)>0) { const r=remainAP(c, helpersOf(day,sid)); rec.t = S.htype || defType(r); } }
+        S.htype = null;
         S.hname='';
         try { await Store.set(`help/${day}/${sid}/${id}`, rec); toast(`${hLabel(rec)}を登録しました`); } catch(err){ alert('保存できませんでした：'+err.message); }
         return;
