@@ -178,6 +178,7 @@ function subscribePeriod(){
   S.unsub.push(Store.range('days', S.period.start, S.period.end, v => { S.days = v || {}; render(); }));
   S.unsub.push(Store.on(`kokyu/${S.period.start}`, v => { S.kokyu = v || {}; render(); }));
   S.unsub.push(Store.range('help', S.period.start, S.period.end, v => { S.help = v || {}; render(); }));
+  S.unsub.push(Store.on(`config/done/${S.period.start}`, v => { S.done = v || {}; render(); }));
 }
 
 const st = id => STORES.find(s=>s.id===id) || ADMIN;
@@ -300,7 +301,8 @@ function mainView(){
   /* ブロック合計 */
   h += `<div class="stat-grid" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:12px">
     ${stat('マイナス', t.days, '日', P.pink, P.pinkBg)}
-    ${stat('A / P', `${t.a}<span style="font-size:13px;color:${P.sub}"> / </span>${t.p}`, '', P.pink, '#fff')}
+    ${(()=>{ const n = STORES.filter(o=>(S.done||{})[o.id]).length, all = n===STORES.length;
+      return stat('入力完了', `${n}<span style="font-size:13px;color:${P.sub}"> / </span>${STORES.length}`, '店', all?P.mint:'#d97706', all?P.mintBg:'#fff'); })()}
     ${stat('未定', t.open, '件', t.open?P.pink:P.mint, t.open?'#fff':P.mintBg)}
     ${stat('公休', t.kokyu, '回', P.lav, P.lavBg)}
   </div>`;
@@ -325,6 +327,7 @@ function mainView(){
         <span style="font-size:11px;color:${P.lav};font-weight:700">期間の公休</span>
         <span style="font-weight:900;color:${x.kokyu==null?'#b5b6c9':P.lav}">${x.kokyu==null?'未入力':'計 '+x.kokyu+'<span style="font-size:11px"> 回</span>'}${ed?' <span style="font-size:11px">✎</span>':''}</span>
       </button>
+      ${doneRow(s.id, ed)}
       ${(S.kokyu[s.id]&&S.kokyu[s.id].list||[]).length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${S.kokyu[s.id].list.map(k=>`<span style="font-size:11px;color:${P.lav};background:#f7f5ff;border-radius:8px;padding:2px 6px">${esc(k.name)} <b>${k.n}</b></span>`).join('')}</div>` : ''}
     </div>`;
   });
@@ -390,6 +393,20 @@ function mainView(){
 }
 const roundNav = () => `width:40px;height:40px;border-radius:14px;background:${P.bg};font-size:22px;font-weight:700;color:${P.ink};flex:none`;
 const pill = () => `padding:7px 14px;border-radius:999px;background:${P.bg};font-size:12px;font-weight:700;color:${P.ink}`;
+// 期間の入力完了（マイナスなしの店も「完了」を押す → 提出忘れと区別できる）
+function doneRow(sid, ed){
+  const d = (S.done||{})[sid];
+  if (d) {
+    const dt = new Date(d.at);
+    return `<div style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;background:${P.mintBg};border-radius:12px;padding:7px 10px">
+      <span style="font-size:12px;font-weight:900;color:${P.mint}">✓ 入力完了 <span style="font-weight:700;font-size:11px">${dt.getMonth()+1}/${dt.getDate()}</span></span>
+      ${ed ? `<button data-act="undone" data-sid="${sid}" style="font-size:11px;color:${P.sub};text-decoration:underline">取り消す</button>` : ''}
+    </div>`;
+  }
+  return ed
+    ? `<button data-act="done" data-sid="${sid}" style="margin-top:8px;width:100%;padding:9px 0;border-radius:12px;background:#fff7ed;color:#d97706;font-size:12px;font-weight:900;box-shadow:inset 0 0 0 1.5px #f59e0b">この期間の入力を完了する</button>`
+    : `<div style="margin-top:8px;text-align:center;background:#fff7ed;border-radius:12px;padding:7px 0;font-size:12px;font-weight:900;color:#d97706">未完了</div>`;
+}
 function stat(label, val, unit, color, bg){
   return `<div style="background:${bg};border-radius:18px;padding:10px 4px;text-align:center;box-shadow:${shadow}">
     <div style="font-size:10px;color:${P.sub};font-weight:700">${label}</div>
@@ -623,6 +640,10 @@ function submitText(){
     if (lines.length) blocks.push(`${storeFull(st(sid).name)}\n${lines.join('\n')}`);   // マイナスなしの店舗は書かない
   });
   out += blocks.length ? blocks.join('\n\n') : 'マイナスなし';
+  if (S.user.admin) {
+    const notDone = STORES.filter(o => !(S.done||{})[o.id]).map(o => storeFull(o.name));
+    if (notDone.length) out += `\n\n※入力未完了：${notDone.join('、')}`;
+  }
   return out.trim();
 }
 function sendSheet(){
@@ -965,6 +986,12 @@ function bind(){
         return;
       }
       case 'share': S.sheet={type:'share'}; return render();
+      case 'done': case 'undone': {
+        const sid = el.dataset.sid;
+        if (a==='done' && !confirm(`${storeFull(st(sid).name)}のこの期間の入力を完了にしますか？\n（マイナスがない場合もそのまま完了にしてください）`)) return;
+        try { await Store.set(`config/done/${S.period.start}/${sid}`, a==='done' ? {at:Date.now(), by:S.user.name} : null); toast(a==='done' ? '入力完了にしました' : '取り消しました'); } catch(err){ alert('保存できませんでした：'+err.message); }
+        return;
+      }
       case 'send': S.sheet={type:'send'}; return render();
       case 'text': S.sheet={type:'text'}; return render();
       case 'tcopy': {
